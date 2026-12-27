@@ -5,6 +5,7 @@ struct WebViewContainer: UIViewRepresentable {
     @Binding var urlString: String
     @Binding var canGoBack: Bool
     @Binding var canGoForward: Bool
+    let onUserInteraction: () -> Void
     let coordinatorRef: (Coordinator) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -23,6 +24,12 @@ struct WebViewContainer: UIViewRepresentable {
         webView.allowsBackForwardNavigationGestures = true
         context.coordinator.webView = webView
 
+        // Detect taps on the WebView without blocking links/buttons
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        webView.addGestureRecognizer(tap)
+
         if let url = URL(string: urlString) {
             webView.load(URLRequest(url: url))
         }
@@ -31,12 +38,22 @@ struct WebViewContainer: UIViewRepresentable {
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
-    class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
         var parent: WebViewContainer
         weak var webView: WKWebView?
 
         init(parent: WebViewContainer) {
             self.parent = parent
+        }
+
+        @objc func handleTap() {
+            DispatchQueue.main.async {
+                self.parent.onUserInteraction()
+            }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
         }
 
         func load(urlString: String) {
