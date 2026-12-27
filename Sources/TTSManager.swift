@@ -6,7 +6,7 @@ import CryptoKit
 final class TTSManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     @Published var isSpeaking = false
     @Published var rate: Float = 0.52 // 0.42 = slow, 0.52 = normal, 0.62 = fast
-    @Published var useNeuralVoice = true
+    @Published var useNeuralVoice = false
 
     private let synthesizer = AVSpeechSynthesizer()
     private var audioPlayer: AVAudioPlayer?
@@ -233,11 +233,11 @@ final class TTSManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate,
             $0.language.lowercased().hasPrefix(language.prefix(2).lowercased())
         }
         if #available(iOS 16.0, *) {
-            if let premium = voices.first(where: { $0.quality == .premium }) {
+            if let premium = voices.first(where: { $0.quality == .premium || $0.identifier.lowercased().contains("premium") }) {
                 return premium
             }
         }
-        if let enhanced = voices.first(where: { $0.quality == .enhanced }) {
+        if let enhanced = voices.first(where: { $0.quality == .enhanced || $0.identifier.lowercased().contains("enhanced") }) {
             return enhanced
         }
         return AVSpeechSynthesisVoice(language: language)
