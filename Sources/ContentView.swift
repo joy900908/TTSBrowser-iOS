@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @StateObject private var tts = TTSManager()
@@ -11,46 +12,87 @@ struct ContentView: View {
     @State private var hideTask: DispatchWorkItem?
     @FocusState private var isUrlFieldFocused: Bool
 
+    // Integrated Document Reader state
+    @State private var showDocImporter = false
+    @State private var isViewingDocument = false
+    @State private var documentTitle = ""
+    @State private var documentText = ""
+
     var body: some View {
         ZStack {
-            // Fullscreen WebView
-            WebViewContainer(
-                urlString: $urlString,
-                canGoBack: $canGoBack,
-                canGoForward: $canGoForward,
-                onUserInteraction: {
-                    revealBarsAndScheduleHide()
-                },
-                coordinatorRef: { coord in
-                    DispatchQueue.main.async {
-                        self.webCoordinator = coord
+            if isViewingDocument {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(documentTitle)
+                            .font(.headline)
+                            .padding(.top, 56)
+                        Text(documentText.isEmpty ? "문서에서 텍스트를 추출하지 못했습니다." : documentText)
+                            .font(.body)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.bottom, 70)
                     }
+                    .padding(.horizontal, 16)
                 }
-            )
-            .ignoresSafeArea(.container, edges: .bottom)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    revealBarsAndScheduleHide()
+                }
+            } else {
+                // Fullscreen WebView
+                WebViewContainer(
+                    urlString: $urlString,
+                    canGoBack: $canGoBack,
+                    canGoForward: $canGoForward,
+                    onUserInteraction: {
+                        revealBarsAndScheduleHide()
+                    },
+                    coordinatorRef: { coord in
+                        DispatchQueue.main.async {
+                            self.webCoordinator = coord
+                        }
+                    }
+                )
+                .ignoresSafeArea(.container, edges: .bottom)
+            }
 
             // Auto-hiding Top & Bottom Overlay Bars
             VStack(spacing: 0) {
                 if showBars {
                     // Top URL & Navigation Bar
                     HStack(spacing: 8) {
-                        Button(action: {
-                            webCoordinator?.goBack()
-                            revealBarsAndScheduleHide()
-                        }) {
-                            Image(systemName: "chevron.left")
-                        }
-                        .disabled(!canGoBack)
+                        if isViewingDocument {
+                            Button(action: {
+                                tts.stop()
+                                isViewingDocument = false
+                                revealBarsAndScheduleHide()
+                            }) {
+                                Label("웹", systemImage: "globe")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(Color.blue.opacity(0.15))
+                                    .cornerRadius(8)
+                            }
+                        } else {
+                            Button(action: {
+                                webCoordinator?.goBack()
+                                revealBarsAndScheduleHide()
+                            }) {
+                                Image(systemName: "chevron.left")
+                            }
+                            .disabled(!canGoBack)
 
-                        Button(action: {
-                            webCoordinator?.goForward()
-                            revealBarsAndScheduleHide()
-                        }) {
-                            Image(systemName: "chevron.right")
+                            Button(action: {
+                                webCoordinator?.goForward()
+                                revealBarsAndScheduleHide()
+                            }) {
+                                Image(systemName: "chevron.right")
+                            }
+                            .disabled(!canGoForward)
                         }
-                        .disabled(!canGoForward)
 
                         TextField("URL 또는 검색어 입력", text: $urlString, onCommit: {
+                            isViewingDocument = false
                             webCoordinator?.load(urlString: urlString)
                             isUrlFieldFocused = false
                             revealBarsAndScheduleHide()
@@ -62,10 +104,19 @@ struct ContentView: View {
                         .keyboardType(.URL)
 
                         Button(action: {
-                            webCoordinator?.reload()
+                            showDocImporter = true
                             revealBarsAndScheduleHide()
                         }) {
-                            Image(systemName: "arrow.clockwise")
+                            Image(systemName: "folder")
+                        }
+
+                        if !isViewingDocument {
+                            Button(action: {
+                                webCoordinator?.reload()
+                                revealBarsAndScheduleHide()
+                            }) {
+                                Image(systemName: "arrow.clockwise")
+                            }
                         }
                     }
                     .padding(.horizontal, 10)
@@ -82,6 +133,8 @@ struct ContentView: View {
                         Button(action: {
                             if tts.isSpeaking {
                                 tts.stop()
+                            } else if isViewingDocument {
+                                tts.speak(text: documentText)
                             } else {
                                 webCoordinator?.extractPageOrSelectionText { text in
                                     tts.speak(text: text)
@@ -133,6 +186,19 @@ struct ContentView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.25), value: showBars)
+        }
+        .fileImporter(
+            isPresented: $showDocImporter,
+            allowedContentTypes: [.pdf, .plainText, .html, .rtf, .data],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                tts.stop()
+                documentTitle = url.lastPathComponent
+                documentText = DocumentTextExtractor.extractText(from: url)
+                isViewingDocument = true
+                revealBarsAndScheduleHide()
+            }
         }
         .onAppear {
             scheduleHideBars()
