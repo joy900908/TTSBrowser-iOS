@@ -232,8 +232,10 @@ final class TTSManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate,
         let voices = AVSpeechSynthesisVoice.speechVoices().filter {
             $0.language.lowercased().hasPrefix(language.prefix(2).lowercased())
         }
-        if let premium = voices.first(where: { $0.quality == .premium }) {
-            return premium
+        if #available(iOS 16.0, *) {
+            if let premium = voices.first(where: { $0.quality == .premium }) {
+                return premium
+            }
         }
         if let enhanced = voices.first(where: { $0.quality == .enhanced }) {
             return enhanced
